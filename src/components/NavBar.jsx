@@ -1,0 +1,299 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import axios from 'axios'
+
+const links = [
+  { label: 'Home', to: '/' },
+  
+]
+
+const NavBar = () => {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [authUser, setAuthUser] = useState(null)
+  const [showUserDropdown, setShowUserDropdown] = useState(false)
+  const [avatarError, setAvatarError] = useState(false)
+  const dropdownRef = useRef(null)
+
+  useEffect(() => {
+    const syncAuth = () => {
+      const stored = localStorage.getItem('authUser')
+      setAuthUser(stored ? JSON.parse(stored) : null)
+      setAvatarError(false) // Reset avatar error when user changes
+    }
+    syncAuth()
+    window.addEventListener('storage', syncAuth)
+    window.addEventListener('auth-changed', syncAuth)
+    return () => {
+      window.removeEventListener('storage', syncAuth)
+      window.removeEventListener('auth-changed', syncAuth)
+    }
+  }, [])
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setShowUserDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [])
+
+  const clearAuth = () => {
+    localStorage.removeItem('authUser')
+    localStorage.removeItem('authTokens')
+    localStorage.removeItem('access_token')
+    localStorage.removeItem('refresh_token')
+    localStorage.removeItem('user_type')
+    window.dispatchEvent(new Event('auth-changed'))
+    setAuthUser(null)
+  }
+
+  const handleLogout = async () => {
+    const refresh = localStorage.getItem('refresh_token')
+    const access = localStorage.getItem('access_token')
+
+    if (refresh && access) {
+      try {
+        await axios.post(
+          `${import.meta.env.VITE_BASEURL_CARE}/accounts/logout/`,
+          { refresh_token: refresh },
+          {
+            headers: {
+              Authorization: `Bearer ${access}`,
+              'Content-Type': 'application/json',
+            },
+          }
+        )
+      } catch (error) {
+        const errorData = error?.response?.data
+        
+        // Handle blacklisted token or any other error
+        if (errorData?.code === 'token_not_valid' || errorData?.detail === 'Token is blacklisted') {
+          
+        } else {
+          console.error('Logout failed:', errorData || error.message)
+        }
+        
+        // Always proceed with clearing local auth, regardless of API error
+      }
+    }
+
+    // Always clear auth and navigate, even if API call fails
+    clearAuth()
+    navigate('/')
+  }
+
+  // Check if user is authenticated
+  const isAuthenticated = () => {
+    const accessToken = localStorage.getItem('access_token')
+    const authUser = localStorage.getItem('authUser')
+    return !!(accessToken || authUser)
+  }
+
+  // Check if user is a Customer
+  const isCustomer = () => {
+    if (!authUser) return false
+    const userType = authUser.user_type || ''
+    return userType.toLowerCase() === 'customer'
+  }
+
+  // Check if user is VSRE_OWNER
+  const isVsreOwner = () => {
+    if (!authUser) return false
+    const userType = authUser.user_type || ''
+    return userType.toLowerCase() === 'vsre_owner'
+  }
+
+  // Handle Care link click with authentication check
+  const handleCareClick = (e, to) => {
+    if (to === '/senior-care' && !isAuthenticated()) {
+      e.preventDefault()
+      navigate('/login')
+      setOpen(false)
+    }
+  }
+
+  return (
+    <header className="bg-white shadow-sm sticky top-0 z-50">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex h-16 items-center justify-between">
+          <Link to="/" className="text-3xl font-semibold tracking-tight text-transparent bg-clip-text bg-linear-to-r from-slate-900 via-emerald-500 to-teal-600 font-['Cormorant_Garamond']">
+            Health Care
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-6">
+            {links.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                className={({ isActive }) =>
+                  `text-sm font-medium transition-colors duration-200 ${
+                    isActive ? 'text-teal-600' : 'text-gray-600 hover:text-teal-500'
+                  }`
+                }
+                onClick={(e) => {
+                  handleCareClick(e, link.to)
+                  setOpen(false)
+                }}
+              >
+                {link.label}
+              </NavLink>
+            ))}
+          </nav>
+
+          <div className="hidden md:flex items-center gap-3">
+            {!authUser ? (
+              <Link
+                to="/login"
+                className="px-4 py-2 text-sm font-semibold rounded-full border border-teal-600 text-teal-600 hover:bg-teal-50 transition-colors"
+              >
+                Login / Signup
+              </Link>
+            ) : (
+              <div className="flex items-center gap-3" ref={dropdownRef}>
+                {(authUser.avatar || authUser.profile_picture) && !avatarError ? (
+                  <img 
+                    src={authUser.avatar || authUser.profile_picture} 
+                    alt={`${authUser.first_name} ${authUser.last_name}`}
+                    className="h-10 w-10 rounded-full object-cover border-2 border-teal-200"
+                    onError={() => setAvatarError(true)}
+                  />
+                ) : (
+                  <div className="h-10 w-10 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center font-semibold">
+                    {authUser.first_name?.[0]?.toUpperCase() || 'U'}
+                  </div>
+                )}
+                <div className="text-sm">
+                  <p className="font-semibold text-slate-900 leading-none">
+                    {authUser.first_name} {authUser.last_name}
+                  </p>
+                  {/* <p className="text-slate-500 text-xs capitalize">{authUser.user_type || 'Customer'}</p> */}
+                </div>
+                <button
+                  onClick={() => setShowUserDropdown((prev) => !prev)}
+                  className="px-3 py-2 text-sm font-medium rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors flex items-center gap-1"
+                >
+                  Menu
+                  <svg className={`w-4 h-4 transition-transform ${showUserDropdown ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                {showUserDropdown && (
+                  <div className="absolute top-full mt-3 right-4 w-56 rounded-2xl border border-slate-100 bg-white shadow-lg shadow-slate-200/70">
+                    <div className="px-4 py-3 border-b border-slate-100">
+                      <p className="text-sm font-semibold text-slate-900">{authUser.first_name} {authUser.last_name}</p>
+                      {/* <p className="text-xs text-slate-500 capitalize">{authUser.user_type || 'Customer'}</p> */}
+                    </div>
+                    <div className="py-2 text-sm text-slate-600">
+                      <Link to="/dashboard" className="block px-4 py-2 hover:bg-slate-50" onClick={() => setShowUserDropdown(false)}>Dashboard</Link>
+                      <Link to="/settings" className="block px-4 py-2 hover:bg-slate-50" onClick={() => setShowUserDropdown(false)}>Settings</Link>
+                      <Link to="/customize-profile" className="block px-4 py-2 hover:bg-slate-50" onClick={() => setShowUserDropdown(false)}>Customize Profile</Link>
+                      <div className="border-t border-slate-100 my-1" />
+                      <button
+                        onClick={() => {
+                          setShowUserDropdown(false)
+                          handleLogout()
+                        }}
+                        className="w-full text-left px-4 py-2 text-red-600 hover:bg-red-50"
+                      >
+                        Logout
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <button
+            className="md:hidden inline-flex items-center justify-center rounded-md p-2 text-gray-700 hover:bg-gray-100"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-label="Toggle menu"
+          >
+            <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              {open ? (
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              ) : (
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              )}
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div className="md:hidden border-t border-gray-100 bg-white">
+          <div className="px-4 py-3 flex flex-col gap-3">
+            {links.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                className="text-sm font-medium text-gray-700"
+                onClick={(e) => {
+                  handleCareClick(e, link.to)
+                  setOpen(false)
+                }}
+              >
+                {link.label}
+              </NavLink>
+            ))}
+            {!authUser ? (
+              <Link
+                to="/login"
+                className="px-4 py-2 text-center text-sm font-semibold rounded-full border border-teal-600 text-teal-600 hover:bg-teal-50 transition-colors"
+                onClick={() => setOpen(false)}
+              >
+                Login / Signup
+              </Link>
+            ) : (
+              <div className="border border-slate-100 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center gap-3">
+                  {(authUser.avatar || authUser.profile_picture) && !avatarError ? (
+                    <img 
+                      src={authUser.avatar || authUser.profile_picture} 
+                      alt={`${authUser.first_name} ${authUser.last_name}`}
+                      className="h-10 w-10 rounded-full object-cover border-2 border-teal-200"
+                      onError={() => setAvatarError(true)}
+                    />
+                  ) : (
+                    <div className="h-10 w-10 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center font-semibold">
+                      {authUser.first_name?.[0]?.toUpperCase() || 'U'}
+                    </div>
+                  )}
+                  <div className="text-sm">
+                    <p className="font-semibold text-slate-900 leading-none">
+                      {authUser.first_name} {authUser.last_name}
+                    </p>
+                    {/* <p className="text-slate-500 text-xs capitalize">{authUser.user_type || 'Customer'}</p> */}
+                  </div>
+                </div>
+                <div className="flex flex-col text-sm text-slate-600">
+                  <Link to="/dashboard" className="py-2 hover:text-teal-600" onClick={() => setOpen(false)}>Dashboard</Link>
+                  
+                  <Link to="/settings" className="py-2 hover:text-teal-600" onClick={() => setOpen(false)}>Settings</Link>
+                  <Link to="/customize-profile" className="py-2 hover:text-teal-600" onClick={() => setOpen(false)}>Customize Profile</Link>
+                </div>
+                <button
+                  onClick={() => {
+                    handleLogout()
+                    setOpen(false)
+                  }}
+                  className="w-full px-4 py-2 text-sm font-semibold rounded-full border border-slate-200 text-red-600 hover:bg-red-50 transition-colors"
+                >
+                  Logout
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </header>
+  )
+}
+
+export default NavBar
+
